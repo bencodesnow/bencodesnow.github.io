@@ -1,0 +1,20 @@
+# SSH / TLS private keys and deploy keys
+*.pem
+*.key
+*_deploy
+*_deploy.pub
+id_ed25519*
+id_rsa*
+
+# Environment & local secrets
+.env
+.env.*
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Dependencies
+node_modules/

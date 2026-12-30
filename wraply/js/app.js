@@ -17,9 +17,25 @@ const KRAFT_PAPER = PAPER_PATTERNS[0];
 const ORIGAMI_ANIM_DURATION_MS = 1150;
 let origamiRafId = null;
 
+function loadSavedUnit() {
+  try {
+    return localStorage.getItem('wraply-unit') === 'in' ? 'in' : 'cm';
+  } catch {
+    return 'cm';
+  }
+}
+
+function saveUnit(unit) {
+  try {
+    localStorage.setItem('wraply-unit', unit);
+  } catch {
+    // Ignore storage errors in restricted browser contexts
+  }
+}
+
 const state = {
   stage: 'setup',
-  unit: localStorage.getItem('wraply-unit') || 'cm',
+  unit: loadSavedUnit(),
   shapeId: 'box',
   styleId: getDefaultStyleId('box'),
   styleByShape: {},
@@ -143,9 +159,10 @@ function playOrigamiStepAnim(stepIdx) {
 
 function applyUnit(unit) {
   cancelOrigamiAnim();
-  state.unit = unit;
-  localStorage.setItem('wraply-unit', unit);
-  els.unitButtons.forEach((b) => b.classList.toggle('active', b.dataset.unit === unit));
+  const safeUnit = unit === 'in' ? 'in' : 'cm';
+  state.unit = safeUnit;
+  saveUnit(safeUnit);
+  els.unitButtons.forEach((b) => b.classList.toggle('active', b.dataset.unit === safeUnit));
   recomputePlan();
   renderSetupUI();
   if (state.stage === 'prep') renderPrepUI();

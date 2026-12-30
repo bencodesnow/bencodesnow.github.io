@@ -49,7 +49,7 @@ export const SHAPES = {
     id: 'flat',
     name: 'Flat / Slim',
     fullName: 'Flat or Slim Gift',
-    subtitle: 'Books, frames, vinyl',
+    subtitle: 'Books, clothing, vinyl',
     iconSvg: `<svg viewBox="0 0 40 40" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
       <path d="M6 19 L20 12 L34 19 L20 26 Z" fill="currentColor" fill-opacity="0.14"/>
       <path d="M6 19 V23 L20 30 L34 23 V19"/>
@@ -77,20 +77,93 @@ export const SHAPES = {
   },
   soft: {
     id: 'soft',
-    name: 'Soft / Odd',
-    fullName: 'Soft or Awkward Shape',
-    subtitle: 'Plushies, clothes, odd items',
-    iconSvg: `<svg viewBox="0 0 40 40" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-      <path d="M12 13 C12 9 16 7 20 7 C24 7 28 9 28 13 L31 28 C31 31 27 33 20 33 C13 33 9 31 9 28 Z" fill="currentColor" fill-opacity="0.14"/>
-      <path d="M14 14 H26"/>
+    name: 'Custom Gift Bag',
+    fullName: 'Custom Gift Bag',
+    subtitle: 'Plushies, odd items',
+    iconSvg: `<svg viewBox="0 0 40 40" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M8 8 H24 V14.5 H8 Z" fill="currentColor" fill-opacity="0.14"/>
+      <path d="M8 14.5 V33 H24 V14.5"/>
+      <path d="M24 8 L28 10 L32 29.5 L24 33" fill="currentColor" fill-opacity="0.14"/>
+      <path d="M26.4 13.5 L28 31.2" stroke-width="1.5"/>
+      <path d="M16 12.8 V16.4" stroke-width="1.8"/>
     </svg>`,
     sizePresets: {
       S: { l: 16, w: 13, h: 8 },
       M: { l: 24, w: 18, h: 13 },
       L: { l: 34, w: 25, h: 17 }
     }
+  },
+  envelope: {
+    id: 'envelope',
+    name: 'Envelope',
+    fullName: 'Envelope',
+    subtitle: 'Cards, cash, letters',
+    iconSvg: `<svg viewBox="0 0 40 40" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="6" y="10" width="28" height="20" rx="2.5" fill="currentColor" fill-opacity="0.14"/>
+      <path d="M7 11 L20 22 L33 11"/>
+      <path d="M7 29 L15 21" stroke-width="1.6"/>
+      <path d="M33 29 L25 21" stroke-width="1.6"/>
+    </svg>`,
+    sizePresets: {
+      S: { w: 12, h: 9 },
+      M: { w: 16, h: 11.5 },
+      L: { w: 22, h: 16 }
+    }
   }
 };
+
+export const SHAPE_DIM_FIELDS = {
+  box: [
+    { key: 'l', label: 'Length', minCm: 4, maxCm: 100 },
+    { key: 'w', label: 'Width', minCm: 4, maxCm: 80 },
+    { key: 'h', label: 'Height', minCm: 2, maxCm: 60 }
+  ],
+  cylinder: [
+    { key: 'd', label: 'Diameter', minCm: 3, maxCm: 40 },
+    { key: 'h', label: 'Height', minCm: 4, maxCm: 70 }
+  ],
+  flat: [
+    { key: 'l', label: 'Length', minCm: 6, maxCm: 80 },
+    { key: 'w', label: 'Width', minCm: 6, maxCm: 70 },
+    { key: 'h', label: 'Thickness', minCm: 0.5, maxCm: 15 }
+  ],
+  sphere: [
+    { key: 'd', label: 'Diameter', minCm: 4, maxCm: 50 }
+  ],
+  soft: [
+    { key: 'l', label: 'Height', minCm: 8, maxCm: 70 },
+    { key: 'w', label: 'Width', minCm: 6, maxCm: 60 },
+    { key: 'h', label: 'Depth', minCm: 4, maxCm: 35 }
+  ],
+  envelope: [
+    { key: 'w', label: 'Width', minCm: 5, maxCm: 50 },
+    { key: 'h', label: 'Height', minCm: 5, maxCm: 40 }
+  ]
+};
+
+export function clampCustomDims(shapeId, dims = {}) {
+  const safeShapeId = SHAPE_DIM_FIELDS[shapeId] ? shapeId : 'box';
+  const fields = SHAPE_DIM_FIELDS[safeShapeId];
+  const fallback = SHAPES[safeShapeId].sizePresets.M;
+  const out = {};
+
+  for (const field of fields) {
+    const rawVal = dims && typeof dims === 'object' ? dims[field.key] : undefined;
+    if (rawVal === undefined || rawVal === null || rawVal === '') {
+      out[field.key] = fallback[field.key];
+      continue;
+    }
+    const num = Number(rawVal);
+    if (!Number.isFinite(num)) {
+      out[field.key] = fallback[field.key];
+      continue;
+    }
+    const clamped = Math.min(field.maxCm, Math.max(field.minCm, num));
+    out[field.key] = Math.round(clamped * 1000) / 1000;
+  }
+
+  return out;
+}
 
 // ============================================================================
 // Unit Formatting Helpers
@@ -100,7 +173,7 @@ export function fmtLen(cm, unit = 'cm') {
     const inches = cm / 2.54;
     return `${inches < 10 ? inches.toFixed(1) : Math.round(inches)} in`;
   }
-  const rounded = cm < 10 && cm % 1 !== 0 ? cm.toFixed(1) : Math.round(cm);
+  const rounded = cm < 25 && Math.abs(cm - Math.round(cm)) > 1e-6 ? cm.toFixed(1) : Math.round(cm);
   return `${rounded} cm`;
 }
 
@@ -125,15 +198,15 @@ export const WRAP_STYLES = {
   box: [
     {
       id: 'classic',
-      name: 'Classic Crisp-Corner',
+      name: 'Classic Wrap',
       badge: 'Traditional',
-      desc: 'Hidden bottom seam with sharp folded ends.'
+      desc: 'Hidden bottom seam with folded triangular ends.'
     },
     {
       id: 'diagonal',
       name: 'Japanese Diagonal',
       badge: 'Less paper & tape',
-      desc: '45° square-sheet wrap with sleek diagonal folds and just 2 strips of tape.'
+      desc: 'Square sheet wrapped at 45° using 2 strips of tape.'
     }
   ],
   cylinder: [
@@ -141,21 +214,21 @@ export const WRAP_STYLES = {
       id: 'pleated',
       name: 'Pleated Cylinder',
       badge: 'Classic',
-      desc: 'Clockwise fan pleats flattened cleanly at both ends.'
+      desc: 'Overlapping fan pleats flattened at both ends.'
     }
   ],
   flat: [
     {
-      id: 'envelope',
-      name: 'Envelope Pocket',
-      badge: 'Classic',
-      desc: 'Sleek pocket wrap with a pointed 45° envelope flap.'
+      id: 'classic',
+      name: 'Classic Wrap',
+      badge: 'Traditional',
+      desc: 'Hidden bottom seam with folded triangular ends.'
     },
     {
       id: 'diagonal',
       name: 'Japanese Diagonal',
       badge: 'Less paper & tape',
-      desc: '45° square-sheet wrap with crisp diagonal seams and just 2 strips of tape.'
+      desc: 'Square sheet wrapped at 45° using 2 strips of tape.'
     }
   ],
   sphere: [
@@ -163,7 +236,7 @@ export const WRAP_STYLES = {
       id: 'bouquet',
       name: 'Gathered Bouquet',
       badge: 'Classic',
-      desc: 'Ruffled bouquet top gathered smoothly around curves.'
+      desc: 'Gathered paper tied at the neck with a fanned top.'
     }
   ],
   soft: [
@@ -171,7 +244,15 @@ export const WRAP_STYLES = {
       id: 'bag',
       name: 'DIY Gusseted Bag',
       badge: 'Classic',
-      desc: 'Custom-fitted standing gift bag for soft or awkward items.'
+      desc: 'Folded standing gift bag for soft or odd items.'
+    }
+  ],
+  envelope: [
+    {
+      id: 'envelope',
+      name: 'Folded Envelope',
+      badge: 'Classic',
+      desc: 'Square sheet folded into a symmetric 4-triangle envelope.'
     }
   ]
 };
@@ -199,22 +280,24 @@ export function buildWrapPlan(shapeId, dims, unit = 'cm', styleId = null) {
     case 'cylinder':
       return buildPleatedCylinderPlan(dims, unit);
     case 'flat':
-      return buildEnvelopeFlatPlan(dims, unit);
+      return buildClassicBoxPlan(dims, unit, 'flat');
+    case 'envelope':
+      return buildEnvelopePlan(dims, unit);
     case 'sphere':
       return buildBouquetSpherePlan(dims, unit);
     case 'soft':
       return buildDiyBagPlan(dims, unit);
     case 'box':
     default:
-      return buildClassicBoxPlan(dims, unit);
+      return buildClassicBoxPlan(dims, unit, 'box');
   }
 }
 
 // ----------------------------------------------------------------------------
-// 1. BOX — Boutique Crisp-Corner Wrap (Top-First -> Wings -> Bottom Up)
+// 1. BOX & FLAT / SLIM - Classic Wrap (Top-First -> Wings -> Bottom Up)
 // Blueprint & Stage 3 both orient paperW (wrap-around) HORIZONTALLY.
 // ----------------------------------------------------------------------------
-function buildClassicBoxPlan(dims, unit) {
+function buildClassicBoxPlan(dims, unit, shapeId = 'box') {
   const { l, w, h } = dims;
   const paperW = Math.ceil(2 * (w + h) + 4); // Horizontal wrap-around girth
   const endOverhang = Math.max(4, Math.round(h * 0.75 * 10) / 10);
@@ -222,6 +305,7 @@ function buildClassicBoxPlan(dims, unit) {
   const seamCount = l > 20 ? 2 : 1;
   const seamLen = l > 28 ? 5 : 4;
   const endLen = w > 22 ? 5 : 4;
+  const giftWord = shapeId === 'flat' ? 'flat gift' : 'box';
 
   const tapeStrips = [];
   for (let i = 0; i < seamCount; i++) {
@@ -236,32 +320,32 @@ function buildClassicBoxPlan(dims, unit) {
     paper: {
       horizCm: paperW,
       vertCm: paperL,
-      placement: 'box',
-      note: `Lay the paper <strong>pattern side down</strong> with the ${fmtLen(paperW, unit)} edge across. Place your box upside-down in the center with its longer sides running top-to-bottom.`
+      placement: shapeId === 'flat' ? 'flat' : 'box',
+      note: 'Cut one rectangular sheet and lay it pattern side down.'
     },
     tapeStrips,
     steps: [
       {
         id: 'place',
         anim: 'box-place',
-        title: 'Center the box face-down',
-        desc: `Lay your cut sheet pattern-side down (${fmtLen(paperW, unit)} wide) and set the box upside-down in the middle, with its longer sides running top-to-bottom.`,
+        title: `Center the ${giftWord} face-down`,
+        desc: `Set the ${giftWord} upside-down in the center of the sheet with the ${fmtLen(paperW, unit)} edge across and the longer sides running top to bottom.`,
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'sides',
         anim: 'box-sides',
-        title: 'Wrap the sides snugly & tape',
-        desc: `Pull the left side tightly over the box, then pull the right side over to overlap in the center. For a crisp boutique seam, fold the raw overlapping edge under by ${fmtLen(1, unit)} before taping.`,
+        title: 'Wrap the sides and tape',
+        desc: `Pull the left edge tightly over the ${giftWord}, then bring the right edge over to overlap in the center. Fold the raw overlapping edge under by ${fmtLen(1, unit)} for a clean seam and tape it down.`,
         tapeNeeded: fmtTapeCallout(seamCount, seamLen, unit),
         tapeCount: seamCount
       },
       {
         id: 'top-flap',
         anim: 'box-top-flap',
-        title: 'Fold the top flap down first',
-        desc: 'At one open end, fold the top paper flap straight down flat against the box end. Crease firmly along the top box edge — two neat triangular wings will naturally pop out to the left and right.',
+        title: 'Fold the top flap down',
+        desc: `At one open end, fold the top flap straight down flat against the ${giftWord} and crease the top edge. Two triangular side wings will form on the left and right.`,
         tapeNeeded: null,
         tapeCount: 0
       },
@@ -269,23 +353,23 @@ function buildClassicBoxPlan(dims, unit) {
         id: 'wings',
         anim: 'box-wings',
         title: 'Fold both side wings inward',
-        desc: 'Press the left and right triangular side wings flat against the box end, creasing sharply along both vertical box corners.',
+        desc: `Press the left and right triangular wings flat against the ${giftWord} end, creasing sharply along both vertical edges.`,
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'bottom-flap',
         anim: 'box-bottom-flap',
-        title: 'Fold the bottom triangle up & tape',
-        desc: 'Fold the remaining bottom triangle straight up over the wings so it lies flat against the box end, then seal the tip with tape.',
+        title: 'Fold the bottom triangle up and tape',
+        desc: `Fold the remaining bottom triangle straight up over the wings so it lies flat against the ${giftWord} end, then tape the tip.`,
         tapeNeeded: fmtTapeCallout(1, endLen, unit),
         tapeCount: 1
       },
       {
         id: 'end2',
         anim: 'box-end2',
-        title: 'Repeat on the other end & flip',
-        desc: 'Turn the box around and repeat the same three folds (top down, wings in, bottom up) and tape shut. Flip the box right-side up — your seam is completely hidden underneath!',
+        title: 'Repeat on the other end and flip',
+        desc: `Turn the ${giftWord} around and repeat the same three folds (top down, wings in, bottom up) and tape shut. Flip the ${giftWord} right-side up so the seam sits underneath.`,
         tapeNeeded: fmtTapeCallout(1, endLen, unit),
         tapeCount: 1
       }
@@ -294,7 +378,7 @@ function buildClassicBoxPlan(dims, unit) {
 }
 
 // ----------------------------------------------------------------------------
-// 2. CYLINDER — Pleated Cylinder Wrap
+// 2. CYLINDER - Pleated Cylinder Wrap
 // Blueprint & Step 1 both orient cylinder HORIZONTALLY near the top edge.
 // ----------------------------------------------------------------------------
 function buildPleatedCylinderPlan(dims, unit) {
@@ -320,7 +404,7 @@ function buildPleatedCylinderPlan(dims, unit) {
       horizCm: paperL,
       vertCm: paperW,
       placement: 'cylinder',
-      note: `Lay the paper <strong>pattern side down</strong> and place the cylinder horizontally near the top edge, leaving about ${fmtLen(overhang, unit)} extending past both the left and right ends.`
+      note: 'Cut one rectangular sheet and lay it pattern side down.'
     },
     tapeStrips,
     steps: [
@@ -328,31 +412,31 @@ function buildPleatedCylinderPlan(dims, unit) {
         id: 'cyl-place',
         anim: 'cyl-place',
         title: 'Align the cylinder near the top edge',
-        desc: `Lay the cylinder horizontally near the top edge of the sheet (pattern down) with equal paper (${fmtLen(overhang, unit)}) extending past the left and right ends. Hold the leading paper edge straight against the side.`,
+        desc: `Set the cylinder horizontally near the top edge with ${fmtLen(overhang, unit)} of paper extending past each end. Hold the leading edge straight against the side.`,
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'cyl-roll',
         anim: 'cyl-roll',
-        title: 'Roll tightly & tape the seam',
-        desc: `Roll the cylinder snugly down the sheet, keeping both ends flush so the paper doesn't drift sideways. Pull taut with a ${fmtLen(3, unit)} overlap and tape the lengthwise seam flat.`,
+        title: 'Roll tightly and tape the seam',
+        desc: `Roll the cylinder tightly down the sheet, keeping both ends aligned so the paper stays straight. Pull taut with a ${fmtLen(3, unit)} overlap and tape the lengthwise seam flat.`,
         tapeNeeded: fmtTapeCallout(seamCount, 4, unit),
         tapeCount: seamCount
       },
       {
         id: 'cyl-base',
         anim: 'cyl-base',
-        title: 'Pleat & flatten the bottom',
-        desc: 'Stand the cylinder upside-down. Fold small overlapping fan pleats clockwise all the way around the rim, press the base flat against the table so it sits level, and tape the center.',
+        title: 'Pleat and flatten the bottom',
+        desc: 'Stand the cylinder upside-down. Fold small overlapping fan pleats clockwise around the rim, press the base flat against the table so it sits level, and tape the center.',
         tapeNeeded: fmtTapeCallout(1, endLen, unit),
         tapeCount: 1
       },
       {
         id: 'cyl-top',
         anim: 'cyl-top',
-        title: 'Pleat & seal the top',
-        desc: 'Stand the cylinder upright and fold the same clockwise overlapping pleats around the top rim, then seal the center with tape.',
+        title: 'Pleat and seal the top',
+        desc: 'Stand the cylinder upright. Fold the same clockwise overlapping pleats around the top rim and seal the center with tape.',
         tapeNeeded: fmtTapeCallout(1, endLen, unit),
         tapeCount: 1
       }
@@ -361,72 +445,57 @@ function buildPleatedCylinderPlan(dims, unit) {
 }
 
 // ----------------------------------------------------------------------------
-// 3. FLAT / SLIM — Envelope Pocket Wrap
-// Blueprint & Stage 3 both orient paperW HORIZONTALLY and paperL VERTICALLY.
+// 3. ENVELOPE - DIY Folded Paper Envelope (Rotated Square, 4-Triangle Fold)
+// S = ceil((w + h) / sqrt(2) + 2.5)
 // ----------------------------------------------------------------------------
-function buildEnvelopeFlatPlan(dims, unit) {
-  const { l, w, h } = dims;
-  const bottomAllow = Math.ceil(h + 4);
-  const topFlap = Math.min(Math.ceil(w * 0.5), 14);
-  const paperW = Math.ceil(2 * w + 2 * h + 4); // Horizontal wrap-around
-  const paperL = Math.ceil(l + h + bottomAllow + topFlap); // Vertical length + bottom + full 45° flap
-  const seamCount = l > 26 ? 2 : 1;
+function buildEnvelopePlan(dims, unit) {
+  const { w, h } = dims;
+  const side = Math.ceil((w + h) / Math.SQRT2 + 2.5);
 
-  const tapeStrips = [];
-  for (let i = 0; i < seamCount; i++) {
-    tapeStrips.push({ id: `env-seam-${i}`, lengthCm: 5 });
-  }
-  tapeStrips.push(
-    { id: 'env-bot', lengthCm: 5 },
-    { id: 'env-flap', lengthCm: 4 }
-  );
+  const tapeStrips = [
+    { id: 't1', lengthCm: 4 },
+    { id: 't2', lengthCm: 4 },
+    { id: 't3', lengthCm: 4 }
+  ];
 
   return {
     paper: {
-      horizCm: paperW,
-      vertCm: paperL,
-      placement: 'envelope',
-      note: `Lay the paper <strong>pattern side down</strong> and set your gift slightly below center, leaving about ${fmtLen(bottomAllow, unit)} at the bottom and ${fmtLen(topFlap, unit)} at the top for the envelope flap.`
+      horizCm: side,
+      vertCm: side,
+      placement: 'envelope-diamond',
+      note: `Cut a ${fmtLen(side, unit)} square and lay it pattern side down.`
     },
     tapeStrips,
     steps: [
       {
         id: 'env-place',
-        anim: 'flat-place',
-        title: 'Set your gift slightly below center',
-        desc: `Place your flat gift face-down on the paper, leaving about ${fmtLen(bottomAllow, unit)} at the bottom and ${fmtLen(topFlap, unit)} at the top for the pointed envelope flap.`,
+        anim: 'env-place',
+        title: 'Place sheet at 45°',
+        desc: 'Rotate the square sheet like a diamond, pattern side down, and center your card or note horizontally.',
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'env-sides',
-        anim: 'flat-sides',
-        title: 'Fold both sides over & tape',
-        desc: 'Fold the left and right edges snugly over the back of the gift so they overlap in the middle, creasing cleanly along the slim edges, and secure with tape.',
-        tapeNeeded: fmtTapeCallout(seamCount, 5, unit),
-        tapeCount: seamCount
-      },
-      {
-        id: 'env-bottom',
-        anim: 'flat-bottom',
-        title: 'Fold the bottom edge up & tape',
-        desc: 'Pinch the two tiny side edges flat, fold the bottom overhang straight up against the back, crease firmly, and secure with tape.',
-        tapeNeeded: fmtTapeCallout(1, 5, unit),
-        tapeCount: 1
-      },
-      {
-        id: 'env-corners',
-        anim: 'flat-corners',
-        title: 'Shape the pointed envelope flap',
-        desc: 'At the open top, tuck the back paper layer flat against the gift edge, then fold the front layer’s two top corners inward at 45° to form a crisp triangle flap.',
+        anim: 'env-sides',
+        title: 'Fold left and right corners in',
+        desc: 'Fold both side triangles inward along the left and right edges of your item so the tips meet near the center.',
         tapeNeeded: null,
         tapeCount: 0
       },
       {
+        id: 'env-bottom',
+        anim: 'env-bottom',
+        title: 'Fold bottom corner up and tape',
+        desc: 'Fold the bottom triangle up over the side flaps to form the pocket and tape both lower seams.',
+        tapeNeeded: fmtTapeCallout(2, 4, unit),
+        tapeCount: 2
+      },
+      {
         id: 'env-seal',
-        anim: 'flat-seal',
-        title: 'Fold the flap down & seal',
-        desc: 'Fold the pointed envelope flap smoothly down over the back and seal the tip with your last strip of tape.',
+        anim: 'env-seal',
+        title: 'Insert item and seal top flap',
+        desc: 'Slip your item into the pocket, fold the top triangle down, and seal the tip with tape.',
         tapeNeeded: fmtTapeCallout(1, 4, unit),
         tapeCount: 1
       }
@@ -435,17 +504,17 @@ function buildEnvelopeFlatPlan(dims, unit) {
 }
 
 // ----------------------------------------------------------------------------
-// 4. ROUND — Gathered Bouquet Wrap
-// Fixed square formula: Math.ceil(Math.PI * d + 12) so mid-edges always close!
+// 4. ROUND - Gathered Bouquet Wrap
+// Fixed square formula: Math.ceil(Math.PI * d + 12) so mid-edges always close.
 // Uses 1 short anti-roll anchor strip + 1 long wrap-around neck strip (15 cm).
 // ----------------------------------------------------------------------------
 function buildBouquetSpherePlan(dims, unit) {
   const d = dims.d || 18;
   const side = Math.ceil(Math.PI * d + 12);
-  const largeNote =
+  const paperNote =
     side > 72
-      ? ' Soft wrapping paper or two overlapped sheets of tissue paper gather smoothest at this size.'
-      : ' Soft wrapping paper or tissue paper gathers most smoothly around curves.';
+      ? 'Cut a square sheet and lay it pattern side down. Two overlapped tissue sheets gather easiest.'
+      : 'Cut a square sheet and lay it pattern side down. Soft paper or tissue gathers easiest.';
 
   const tapeStrips = [
     { id: 'sph-anchor', lengthCm: 4 },
@@ -457,15 +526,15 @@ function buildBouquetSpherePlan(dims, unit) {
       horizCm: side,
       vertCm: side,
       placement: 'sphere',
-      note: `Cut a square sheet (<strong>pattern side down</strong>) and set your round gift right in the dead center.${largeNote}`
+      note: paperNote
     },
     tapeStrips,
     steps: [
       {
         id: 'sph-place',
         anim: 'sphere-place',
-        title: 'Center the gift on your square',
-        desc: 'Lay your square sheet pattern-side down. Roll the short tape strip into a sticky loop under the gift if it tends to roll, and set it right in the center.',
+        title: 'Center the gift on the square',
+        desc: 'Set the round gift in the center of the sheet. If it rolls, loop the short tape strip sticky-side out underneath to hold it in place.',
         tapeNeeded: fmtTapeCallout(1, 4, unit) + ' (optional anti-roll loop)',
         tapeCount: 1
       },
@@ -473,7 +542,7 @@ function buildBouquetSpherePlan(dims, unit) {
         id: 'sph-lift1',
         anim: 'sphere-lift1',
         title: 'Lift two opposite diagonal corners',
-        desc: 'Pick up two opposite diagonal corners of the square and bring them up to meet directly above the gift. Hold them together with one hand.',
+        desc: 'Bring two opposite diagonal corners up to meet directly above the gift and hold them together with one hand.',
         tapeNeeded: null,
         tapeCount: 0
       },
@@ -481,23 +550,23 @@ function buildBouquetSpherePlan(dims, unit) {
         id: 'sph-lift2',
         anim: 'sphere-lift2',
         title: 'Bring the other two corners up',
-        desc: 'Lift the remaining two opposite corners up to join them, gently gathering and pleating the loose paper smoothly around the sides.',
+        desc: 'Lift the remaining two corners to join the first pair, pleating the loose paper evenly around the sides.',
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'sph-gather',
         anim: 'sphere-gather',
-        title: 'Pinch the neck & wrap tape around',
-        desc: 'Pinch all the paper pleats snugly right above the gift and wrap your long tape strip completely around the neck so it sticks cleanly to itself (or tie with ribbon/rubber band).',
+        title: 'Pinch the neck and tape around',
+        desc: 'Pinch all the paper pleats tight right above the gift and wrap the long tape strip completely around the neck so it sticks to itself, or tie with ribbon.',
         tapeNeeded: fmtTapeCallout(1, 15, unit),
         tapeCount: 1
       },
       {
         id: 'sph-fluff',
         anim: 'sphere-fluff',
-        title: 'Fan out the ruffled bouquet top',
-        desc: 'Gently open and fluff the gathered paper petals outward at the top like a bouquet so it looks full and festive!',
+        title: 'Fan out the gathered top',
+        desc: 'Open and spread the gathered paper corners outward above the taped neck into a fanned top.',
         tapeNeeded: null,
         tapeCount: 0
       }
@@ -506,7 +575,7 @@ function buildBouquetSpherePlan(dims, unit) {
 }
 
 // ----------------------------------------------------------------------------
-// 5. SOFT / ODD — DIY Gusseted Paper Gift Bag (6 Crisp Steps)
+// 5. CUSTOM GIFT BAG - DIY Gusseted Paper Gift Bag (6 Steps)
 // Blueprint & Stage 3 both orient paperW HORIZONTALLY (vertical fold lines).
 // ----------------------------------------------------------------------------
 function buildDiyBagPlan(dims, unit) {
@@ -528,7 +597,7 @@ function buildDiyBagPlan(dims, unit) {
       horizCm: paperW,
       vertCm: paperL,
       placement: 'bag',
-      note: `Lay the paper <strong>pattern side down</strong> (${fmtLen(paperW, unit)} wide). You'll turn this sheet into a custom-fitted gift bag, then drop your gift right inside!`
+      note: 'Cut one rectangular sheet and lay it pattern side down. You will fold it into a standing bag first.'
     },
     tapeStrips,
     steps: [
@@ -536,14 +605,14 @@ function buildDiyBagPlan(dims, unit) {
         id: 'bag-tube',
         anim: 'bag-tube',
         title: 'Fold into a flat paper tube',
-        desc: `Fold the left and right edges inward so they overlap by about ${fmtLen(3, unit)} in the center, and secure the vertical back seam with two strips of tape.`,
+        desc: `With the ${fmtLen(paperW, unit)} edge across, fold the left and right sides inward to overlap by ${fmtLen(3, unit)} in the center and tape the back seam with two strips.`,
         tapeNeeded: fmtTapeCallout(2, 5, unit),
         tapeCount: 2
       },
       {
         id: 'bag-base-open',
         anim: 'bag-base-open',
-        title: 'Fold bottom up & open into a hexagon',
+        title: 'Fold the bottom up and open flat',
         desc: `Fold the bottom edge up by ${fmtLen(baseFold, unit)} toward the seam side and crease well. Open that folded pocket and press it flat into a wide hexagon with pointed side corners.`,
         tapeNeeded: null,
         tapeCount: 0
@@ -551,8 +620,8 @@ function buildDiyBagPlan(dims, unit) {
       {
         id: 'bag-base-tape',
         anim: 'bag-base-tape',
-        title: 'Fold the base flaps inward & tape',
-        desc: 'Fold the top and bottom flat flaps of the hexagon inward so they overlap in the center, and seal the flat bottom firmly with two strips of tape.',
+        title: 'Fold the base flaps inward and tape',
+        desc: 'Fold the top and bottom flaps of the hexagon inward so they overlap in the center, and tape the flat base with two strips.',
         tapeNeeded: fmtTapeCallout(2, 5, unit),
         tapeCount: 2
       },
@@ -560,23 +629,23 @@ function buildDiyBagPlan(dims, unit) {
         id: 'bag-gussets',
         anim: 'bag-gussets',
         title: 'Pre-crease both side gussets',
-        desc: 'While the bag is still flat, fold the left and right outer edges inward to line up with the pointed base corners. Crease firmly, then unfold — this lets your bag stand up cleanly!',
+        desc: 'While the bag is flat, fold the left and right outer edges inward to align with the pointed base corners. Crease firmly, then unfold so the bag can stand up.',
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'bag-open',
         anim: 'bag-open',
-        title: 'Pop the bag open & add your gift',
-        desc: 'Stand the bag upright, push the flat bottom down from the inside so the creased sides pop into shape, and drop your soft or awkward gift right in!',
+        title: 'Open the bag and place the gift inside',
+        desc: 'Stand the bag upright, push the flat bottom down from inside so the creased sides take shape, and place your gift inside.',
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'bag-seal',
         anim: 'bag-seal',
-        title: 'Fold the top cuff & seal',
-        desc: `Pinch the open top edges together, fold the top edge neatly down toward the back by about ${fmtLen(3.5, unit)}, and seal the center with your last strip of tape.`,
+        title: 'Fold the top cuff and seal',
+        desc: `Pinch the open top edges together, fold the top down toward the back by ${fmtLen(3.5, unit)}, and tape the center closed.`,
         tapeNeeded: fmtTapeCallout(1, 5, unit),
         tapeCount: 1
       }
@@ -585,10 +654,10 @@ function buildDiyBagPlan(dims, unit) {
 }
 
 // ----------------------------------------------------------------------------
-// 6. JAPANESE DIAGONAL WRAP (Naname-Tsutsumi) — For Box & Flat / Slim
+// 6. JAPANESE DIAGONAL WRAP (Naname-Tsutsumi) - For Box & Flat / Slim
 // Mathematically verified minimum square side with 2 cm fold overlap margin:
 //   S = ceil((L + W) / sqrt(2) + sqrt(2) * H + 3)
-// Uses just 2 strips of tape (1 anchor + 1 final seal) and hides all seams!
+// Uses 2 strips of tape (1 anchor + 1 final seal) and hides all seams.
 // ----------------------------------------------------------------------------
 function buildJapaneseDiagonalPlan(dims, unit, shapeId = 'box') {
   const { l, w, h } = dims;
@@ -606,7 +675,7 @@ function buildJapaneseDiagonalPlan(dims, unit, shapeId = 'box') {
       horizCm: side,
       vertCm: side,
       placement: 'diagonal',
-      note: `Cut a <strong>${fmtLen(side, unit)} square</strong>, lay it <strong>pattern side down</strong> rotated 45° like a diamond, and center your ${giftWord} upside-down straight across the middle.`
+      note: `Cut a ${fmtLen(side, unit)} square and lay it pattern side down.`
     },
     tapeStrips,
     steps: [
@@ -614,39 +683,39 @@ function buildJapaneseDiagonalPlan(dims, unit, shapeId = 'box') {
         id: 'diag-place',
         anim: 'diag-place',
         title: 'Center the gift on the diamond',
-        desc: `Turn your ${fmtLen(side, unit)} square sheet 45° like a diamond (pattern facing down). Place your ${giftWord} upside-down in the center with its longer edges running left-to-right.`,
+        desc: `Rotate the square sheet 45° into a diamond. Set the ${giftWord} upside-down in the center with its longer edges running left to right.`,
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'diag-bottom',
         anim: 'diag-bottom',
-        title: 'Fold the bottom corner up & tack',
-        desc: `Pull the bottom corner snugly up over the lower edge of the ${giftWord} onto the back. Crease firmly along the edge and tack the tip down with 1 strip of tape so it stays tight.`,
+        title: 'Fold the bottom corner up and tack',
+        desc: `Pull the bottom corner tightly up over the lower edge of the ${giftWord} onto the back. Crease along the edge and tack the tip with one strip of tape.`,
         tapeNeeded: fmtTapeCallout(1, tapeLen, unit),
         tapeCount: 1
       },
       {
         id: 'diag-left',
         anim: 'diag-left',
-        title: 'Crease & fold the left corner in',
-        desc: 'Pull the left corner tightly across the left side wall onto the back, creasing the lower edge neatly so a crisp diagonal fold forms along the corner.',
+        title: 'Crease and fold the left corner in',
+        desc: 'Pull the left corner tightly across the left side wall onto the back, creasing along the lower edge to form a clean diagonal fold.',
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'diag-right',
         anim: 'diag-right',
-        title: 'Crease & fold the right corner in',
-        desc: 'Pull the right corner tightly across the right side wall over the left flap, creasing sharply along the corner so both diagonal edges lie smooth and flat.',
+        title: 'Crease and fold the right corner in',
+        desc: 'Pull the right corner tightly across the right side wall over the left flap, creasing along the corner so both diagonal edges lie flat.',
         tapeNeeded: null,
         tapeCount: 0
       },
       {
         id: 'diag-top',
         anim: 'diag-top',
-        title: 'Fold the top corner down, seal & flip',
-        desc: `Pull the final top corner snugly down over the back — it naturally forms a sleek diagonal seam. Seal the tip with your last strip of tape, then flip the ${giftWord} right-side up!`,
+        title: 'Fold the top corner down, seal, and flip',
+        desc: `Pull the top corner tightly down over the back to form the final diagonal seam. Tape the tip closed, then flip the ${giftWord} right-side up.`,
         tapeNeeded: fmtTapeCallout(1, tapeLen, unit),
         tapeCount: 1
       }

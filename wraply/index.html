@@ -2,17 +2,17 @@
 <html lang="en" data-theme="kraft">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none';" />
-  <title>Wraply — Simple Step-by-Step Gift Wrapping</title>
-  <meta name="description" content="Simple step-by-step gift wrapping guide with clear 2D diagrams, paper measurements, and pre-cut tape strips." />
+  <title>Wraply | Step-by-Step Gift Wrapping</title>
+  <meta name="description" content="Step-by-step gift wrapping guide with paper dimensions, pre-cut tape lengths, and folding diagrams." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <!-- Minimal Header -->
     <header class="top-bar">
-      <div class="brand" id="brand-home" role="button" tabindex="0" title="Back to start">
+      <button type="button" class="brand" id="brand-home" title="Back to start">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
             <rect x="4" y="10" width="24" height="18" rx="3.5" fill="var(--accent)" />
@@ -22,11 +22,10 @@
             <path d="M16 8 C19 3, 25 4, 23 8 Z" fill="var(--accent-soft)" stroke="var(--accent-strong)" stroke-width="1.5" />
           </svg>
         </span>
-        <div class="brand-text">
+        <span class="brand-text">
           <span class="brand-name">Wraply</span>
-          <span class="brand-tagline">Simple gift wrapping, step by step</span>
-        </div>
-      </div>
+        </span>
+      </button>
 
       <div class="unit-toggle" role="group" aria-label="Measurement units">
         <button type="button" class="unit-btn active" data-unit="cm">cm</button>
@@ -36,7 +35,7 @@
 
     <!-- 3-Stage Breadcrumb Bar -->
     <nav class="stage-nav" aria-label="Wrapping progress">
-      <button type="button" class="stage-tab active" data-stage="setup">
+      <button type="button" class="stage-tab active" data-stage="setup" aria-current="step">
         <span class="stage-num">1</span>
         <span class="stage-label">Shape &amp; Size</span>
       </button>
@@ -59,7 +58,6 @@
           <div class="setup-controls">
             <div class="section-intro">
               <h1 id="setup-heading">What shape is your gift?</h1>
-              <p class="subtitle">Pick a shape and slide to match its size.</p>
             </div>
 
             <div class="control-block">
@@ -68,11 +66,19 @@
             </div>
 
             <div class="control-block">
-              <div class="block-header">
-                <h2>2. Slide to match size</h2>
-                <span class="size-readout" id="size-readout">Medium · 26 × 18 × 10 cm</span>
+              <div class="size-block-head">
+                <div class="block-header">
+                  <h2>2. Gift size</h2>
+                  <div class="size-mode-toggle" id="size-mode-toggle" role="group" aria-label="Size input mode">
+                    <button type="button" class="size-mode-btn active" data-size-mode="slider" aria-pressed="true">Slider</button>
+                    <button type="button" class="size-mode-btn" data-size-mode="custom" aria-pressed="false">Custom</button>
+                  </div>
+                </div>
+                <div class="size-readout-row">
+                  <span class="size-readout" id="size-readout">Medium · 26 × 18 × 10 cm</span>
+                </div>
               </div>
-              <div class="simple-size-slider">
+              <div class="simple-size-slider" id="slider-size-panel">
                 <input
                   type="range"
                   id="size-slider"
@@ -88,6 +94,7 @@
                   <button type="button" class="scale-label-btn" data-scale-val="100">Large</button>
                 </div>
               </div>
+              <div class="custom-size-panel hidden" id="custom-size-panel"></div>
             </div>
 
             <div class="control-block" id="style-picker-block">
@@ -98,16 +105,16 @@
             </div>
           </div>
 
-          <!-- Right: Clean 2D Scaled Illustration -->
+          <!-- Right: Completed Wrapped Gift Preview -->
           <aside class="setup-preview-card">
             <div class="preview-canvas-wrap">
-              <div class="svg-stage" id="preview-2d" aria-label="2D scaled preview of your gift"></div>
+              <canvas id="preview-wrapped-canvas" class="preview-wrapped-canvas" aria-label="Preview of completed wrapped gift"></canvas>
             </div>
 
             <div class="live-summary">
               <div class="summary-header">
                 <span class="summary-shape-name" id="summary-shape-name">Medium Rectangular Box</span>
-                <span class="summary-style-pill" id="summary-style-pill">Classic Crisp-Corner</span>
+                <span class="summary-style-pill" id="summary-style-pill">Classic Wrap</span>
               </div>
               <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-to-prep">
                 Next: Paper &amp; Tape →
@@ -122,13 +129,6 @@
         <div class="prep-header">
           <div>
             <h1 id="prep-heading">Cut your paper &amp; tape</h1>
-            <p class="subtitle">Get these ready first so wrapping is easy.</p>
-          </div>
-          <div class="prep-header-actions">
-            <button type="button" class="btn btn-ghost" id="btn-prep-back">← Back</button>
-            <button type="button" class="btn btn-primary btn-lg" id="btn-start-wrapping">
-              Start Wrapping →
-            </button>
           </div>
         </div>
 
@@ -148,10 +148,17 @@
               <h2 id="prep-tape-title">Pre-cut strips of tape</h2>
             </div>
             <p class="prep-note">
-              Tear these strips now and stick them to the edge of your table.
+              Stick these to your table edge before you start.
             </p>
             <div class="tape-station" id="tape-station-list"></div>
           </div>
+        </div>
+
+        <div class="stage-footer-nav">
+          <button type="button" class="btn btn-secondary btn-lg" id="btn-prep-back">← Back</button>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-start-wrapping">
+            Start Wrapping →
+          </button>
         </div>
       </section>
 
@@ -160,8 +167,7 @@
         <div class="wrap-layout">
           <div class="wrap-stage-card">
             <div class="wrap-canvas-container">
-              <div class="svg-stage" id="wrap-2d-stage" aria-label="2D illustrated wrapping diagram"></div>
-              <canvas id="wrap-origami-canvas" class="origami-canvas hidden" aria-label="Interactive rigid-origami wrapping animation"></canvas>
+              <canvas id="wrap-origami-canvas" class="origami-canvas" aria-label="Interactive 2.5D wrapping animation"></canvas>
               <div class="stage-overlay-top">
                 <span class="step-counter-pill" id="step-counter-pill">Step 1 of 5</span>
                 <button type="button" class="btn-replay hidden" id="btn-replay-step" title="Replay fold animation">↻ Replay</button>
@@ -186,28 +192,28 @@
             </div>
 
             <div class="celebration-body hidden" id="celebration-body">
-              <span class="celebration-badge">All wrapped!</span>
-              <h1>Looking great!</h1>
-              <p class="step-description">
-                Your gift is all wrapped and ready to give.
-              </p>
-              <div class="celebration-actions">
-                <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-wrap-another">
-                  Wrap Another Gift
-                </button>
-                <button type="button" class="btn btn-ghost btn-block" id="btn-review-steps">
-                  ← Back to Steps
-                </button>
-              </div>
+              <h1>All wrapped</h1>
+              <p class="step-description">Ready to give.</p>
             </div>
 
-            <div class="wrap-nav-buttons" id="wrap-nav-buttons">
-              <button type="button" class="btn btn-secondary btn-xl" id="btn-prev-step">
-                ← Back
-              </button>
-              <button type="button" class="btn btn-primary btn-xl" id="btn-next-step">
-                Next →
-              </button>
+            <div class="wrap-nav-slot">
+              <div class="wrap-nav-buttons" id="wrap-nav-buttons">
+                <button type="button" class="btn btn-secondary btn-xl" id="btn-prev-step">
+                  ← Paper &amp; Tape
+                </button>
+                <button type="button" class="btn btn-primary btn-xl" id="btn-next-step">
+                  Next →
+                </button>
+              </div>
+
+              <div class="wrap-nav-buttons celebration-actions hidden" id="celebration-actions">
+                <button type="button" class="btn btn-secondary btn-xl" id="btn-review-steps">
+                  ← Back to Steps
+                </button>
+                <button type="button" class="btn btn-primary btn-xl" id="btn-wrap-another">
+                  Wrap Another Gift
+                </button>
+              </div>
             </div>
           </div>
         </div>

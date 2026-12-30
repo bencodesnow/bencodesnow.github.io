@@ -4,18 +4,32 @@
 import {
   PAPER_PATTERNS,
   SHAPES,
+  SHAPE_DIM_FIELDS,
+  clampCustomDims,
   getStylesForShape,
   getDefaultStyleId,
   buildWrapPlan,
   fmtLen,
   fmtSheet
 } from './data.js';
-import { renderPreview2D, renderStep2D } from './illustrations2d.js';
-import { renderRigidOrigamiCanvas, renderRigidOrigamiDone } from './rigidOrigami.js';
+import {
+  isStepAnimated,
+  getStepDurationMs,
+  renderWrap25D,
+  renderWrap25DDone
+} from './vis25d/index.js';
 
 const KRAFT_PAPER = PAPER_PATTERNS[0];
-const ORIGAMI_ANIM_DURATION_MS = 1150;
-let origamiRafId = null;
+const CM_PER_IN = 2.54;
+let wrapAnimRafId = null;
+
+function prefersReducedMotion() {
+  return Boolean(
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
 
 function loadSavedUnit() {
   try {
@@ -40,7 +54,10 @@ const state = {
   styleId: getDefaultStyleId('box'),
   styleByShape: {},
   sizeScale: 50,
+  sizeMode: 'slider',
+  customDimsByShape: {},
   stepIndex: 0,
+  animT: 1,
   celebrating: false,
   plan: null
 };
@@ -57,10 +74,14 @@ const els = {
   shapeList: document.getElementById('shape-list'),
   stylePickerBlock: document.getElementById('style-picker-block'),
   styleList: document.getElementById('style-list'),
+  sizeModeToggle: document.getElementById('size-mode-toggle'),
+  sizeModeBtns: document.querySelectorAll('.size-mode-btn'),
+  sliderSizePanel: document.getElementById('slider-size-panel'),
+  customSizePanel: document.getElementById('custom-size-panel'),
   sizeSlider: document.getElementById('size-slider'),
   sizeReadout: document.getElementById('size-readout'),
   scaleLabelBtns: document.querySelectorAll('.scale-label-btn'),
-  preview2d: document.getElementById('preview-2d'),
+  previewCanvas: document.getElementById('preview-wrapped-canvas'),
   summaryShapeName: document.getElementById('summary-shape-name'),
   summaryStylePill: document.getElementById('summary-style-pill'),
   btnToPrep: document.getElementById('btn-to-prep'),
@@ -71,7 +92,6 @@ const els = {
   paperBlueprint: document.getElementById('paper-blueprint'),
   prepTapeTitle: document.getElementById('prep-tape-title'),
   tapeStationList: document.getElementById('tape-station-list'),
-  wrap2dStage: document.getElementById('wrap-2d-stage'),
   wrapOrigamiCanvas: document.getElementById('wrap-origami-canvas'),
   btnReplayStep: document.getElementById('btn-replay-step'),
   foldScrubberBar: document.getElementById('fold-scrubber-bar'),
@@ -84,6 +104,7 @@ const els = {
   stepTapeCallout: document.getElementById('step-tape-callout'),
   stepTapeText: document.getElementById('step-tape-text'),
   celebrationBody: document.getElementById('celebration-body'),
+  celebrationActions: document.getElementById('celebration-actions'),
   btnWrapAnother: document.getElementById('btn-wrap-another'),
   btnReviewSteps: document.getElementById('btn-review-steps'),
   wrapNavButtons: document.getElementById('wrap-nav-buttons'),
@@ -97,8 +118,8 @@ function getSizeWord(scale) {
   return 'Medium';
 }
 
-function getCurrentDims() {
-  const presets = SHAPES[state.shapeId].sizePresets;
+function getSliderDims(shapeId = state.shapeId) {
+  const presets = SHAPES[shapeId].sizePresets;
   const s = state.sizeScale / 100;
   const out = {};
   for (const key of Object.keys(presets.M)) {
@@ -110,20 +131,71 @@ function getCurrentDims() {
   return out;
 }
 
+function ensureCustomDims(shapeId = state.shapeId) {
+  if (!state.customDimsByShape[shapeId]) {
+    state.customDimsByShape[shapeId] = clampCustomDims(shapeId, getSliderDims(shapeId));
+  }
+  return state.customDimsByShape[shapeId];
+}
+
+function getCurrentDims() {
+  if (state.sizeMode === 'custom') {
+    return clampCustomDims(state.shapeId, ensureCustomDims(state.shapeId));
+  }
+  return getSliderDims(state.shapeId);
+}
+
+function cmToDisplayValue(cm, unit) {
+  if (unit === 'in') {
+    return (Math.round((cm / CM_PER_IN) * 10) / 10).toFixed(1);
+  }
+  const rounded = Math.round(cm * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function displayBoundsForField(field, unit) {
+  if (unit === 'in') {
+    return {
+      min: (Math.round((field.minCm / CM_PER_IN) * 10) / 10).toFixed(1),
+      max: (Math.round((field.maxCm / CM_PER_IN) * 10) / 10).toFixed(1),
+      step: '0.1'
+    };
+  }
+  return {
+    min: String(field.minCm),
+    max: String(field.maxCm),
+    step: '0.5'
+  };
+}
+
+function formatDimNumber(cm, unit) {
+  const val = unit === 'in' ? cm / CM_PER_IN : cm;
+  const rounded = Math.round(val * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
 function formatDimsSummary(dims) {
-  if (state.shapeId === 'sphere') return `Ø ${fmtLen(dims.d, state.unit)}`;
-  if (state.shapeId === 'cylinder') return `Ø ${fmtLen(dims.d, state.unit)} × ${fmtLen(dims.h, state.unit)}`;
-  return `${fmtLen(dims.l, state.unit)} × ${fmtLen(dims.w, state.unit)} × ${fmtLen(dims.h, state.unit)}`;
+  const unit = state.unit;
+  if (state.shapeId === 'sphere') {
+    return `Ø ${formatDimNumber(dims.d, unit)} ${unit}`;
+  }
+  if (state.shapeId === 'cylinder') {
+    return `Ø ${formatDimNumber(dims.d, unit)} × ${formatDimNumber(dims.h, unit)} ${unit}`;
+  }
+  if (state.shapeId === 'envelope') {
+    return `${formatDimNumber(dims.w, unit)} × ${formatDimNumber(dims.h, unit)} ${unit}`;
+  }
+  return `${formatDimNumber(dims.l, unit)} × ${formatDimNumber(dims.w, unit)} × ${formatDimNumber(dims.h, unit)} ${unit}`;
 }
 
 function recomputePlan() {
   state.plan = buildWrapPlan(state.shapeId, getCurrentDims(), state.unit, state.styleId);
 }
 
-function cancelOrigamiAnim() {
-  if (origamiRafId !== null) {
-    cancelAnimationFrame(origamiRafId);
-    origamiRafId = null;
+function cancelWrapAnim() {
+  if (wrapAnimRafId !== null) {
+    cancelAnimationFrame(wrapAnimRafId);
+    wrapAnimRafId = null;
   }
 }
 
@@ -133,32 +205,51 @@ function updateScrubberUI(t) {
   els.foldScrubberPct.textContent = `${pct}%`;
 }
 
-function playOrigamiStepAnim(stepIdx) {
-  cancelOrigamiAnim();
+function renderCurrentWrapFrame(t) {
+  const clamped = Math.max(0, Math.min(1, t));
+  state.animT = clamped;
+  updateScrubberUI(clamped);
+  renderWrap25D(els.wrapOrigamiCanvas, {
+    shapeId: state.shapeId,
+    styleId: state.styleId,
+    dims: getCurrentDims(),
+    stepIdx: state.stepIndex,
+    animT: clamped,
+    unit: state.unit
+  });
+}
+
+function playWrapStepAnim(stepIdx) {
+  cancelWrapAnim();
   const dims = getCurrentDims();
   const unit = state.unit;
+  const shapeId = state.shapeId;
+  const styleId = state.styleId;
+  const durationMs = getStepDurationMs(styleId, stepIdx);
   let startTime = null;
 
+  state.animT = 0;
   updateScrubberUI(0);
-  renderRigidOrigamiCanvas(els.wrapOrigamiCanvas, dims, stepIdx, 0, unit);
+  renderWrap25D(els.wrapOrigamiCanvas, { shapeId, styleId, dims, stepIdx, animT: 0, unit });
 
   const tick = (now) => {
     if (startTime === null) startTime = now;
-    const t = Math.min(1, (now - startTime) / ORIGAMI_ANIM_DURATION_MS);
+    const t = Math.min(1, (now - startTime) / durationMs);
+    state.animT = t;
     updateScrubberUI(t);
-    renderRigidOrigamiCanvas(els.wrapOrigamiCanvas, dims, stepIdx, t, unit);
+    renderWrap25D(els.wrapOrigamiCanvas, { shapeId, styleId, dims, stepIdx, animT: t, unit });
     if (t < 1) {
-      origamiRafId = requestAnimationFrame(tick);
+      wrapAnimRafId = requestAnimationFrame(tick);
     } else {
-      origamiRafId = null;
+      wrapAnimRafId = null;
     }
   };
 
-  origamiRafId = requestAnimationFrame(tick);
+  wrapAnimRafId = requestAnimationFrame(tick);
 }
 
 function applyUnit(unit) {
-  cancelOrigamiAnim();
+  cancelWrapAnim();
   const safeUnit = unit === 'in' ? 'in' : 'cm';
   state.unit = safeUnit;
   saveUnit(safeUnit);
@@ -166,19 +257,25 @@ function applyUnit(unit) {
   recomputePlan();
   renderSetupUI();
   if (state.stage === 'prep') renderPrepUI();
-  if (state.stage === 'wrap') renderWrapStep();
+  if (state.stage === 'wrap') renderWrapStep({ preserveAnimT: true });
 }
 
 function setStage(stage) {
-  cancelOrigamiAnim();
+  cancelWrapAnim();
   state.stage = stage;
   Object.entries(els.stagePanels).forEach(([k, p]) => p.classList.toggle('active', k === stage));
   const order = ['setup', 'prep', 'wrap'];
   const curIdx = order.indexOf(stage);
   els.stageTabs.forEach((tab) => {
     const idx = order.indexOf(tab.dataset.stage);
-    tab.classList.toggle('active', idx === curIdx);
+    const isActive = idx === curIdx;
+    tab.classList.toggle('active', isActive);
     tab.classList.toggle('completed', idx < curIdx);
+    if (isActive) {
+      tab.setAttribute('aria-current', 'step');
+    } else {
+      tab.removeAttribute('aria-current');
+    }
   });
   if (stage === 'prep') renderPrepUI();
   if (stage === 'wrap') {
@@ -223,39 +320,129 @@ function renderStyleCards() {
     .join('');
 }
 
-function renderSetupUI() {
+function renderCustomSizeInputs() {
+  const fields = SHAPE_DIM_FIELDS[state.shapeId] || SHAPE_DIM_FIELDS.box;
+  const dims = ensureCustomDims(state.shapeId);
+  els.customSizePanel.dataset.cols = String(fields.length);
+  els.customSizePanel.innerHTML = fields
+    .map((field) => {
+      const bounds = displayBoundsForField(field, state.unit);
+      const val = cmToDisplayValue(dims[field.key], state.unit);
+      const inputId = `custom-dim-${field.key}`;
+      const unitId = `custom-dim-unit-${field.key}`;
+      return `
+        <div class="custom-dim-field">
+          <label class="custom-dim-label" for="${inputId}">${field.label}</label>
+          <div class="custom-dim-input-wrap">
+            <input
+              type="number"
+              id="${inputId}"
+              class="custom-dim-input"
+              data-dim-key="${field.key}"
+              inputmode="decimal"
+              min="${bounds.min}"
+              max="${bounds.max}"
+              step="${bounds.step}"
+              value="${val}"
+              aria-describedby="${unitId}"
+            />
+            <span class="custom-dim-unit" id="${unitId}">${state.unit}</span>
+          </div>
+        </div>`;
+    })
+    .join('');
+}
+
+function updateSetupOutputs() {
   const shape = SHAPES[state.shapeId];
   const dims = getCurrentDims();
-  const word = getSizeWord(state.sizeScale);
+  const isCustom = state.sizeMode === 'custom';
+  const sizeLabel = isCustom ? 'Custom' : getSizeWord(state.sizeScale);
   const styles = getStylesForShape(state.shapeId);
   const activeStyle = styles.find((s) => s.id === state.styleId) || styles[0];
+
+  els.sizeReadout.textContent = `${sizeLabel} · ${formatDimsSummary(dims)}`;
+  els.summaryShapeName.textContent =
+    isCustom && shape.fullName.startsWith('Custom ')
+      ? shape.fullName
+      : `${sizeLabel} ${shape.fullName}`;
+  els.summaryStylePill.textContent = activeStyle.name;
+  renderWrap25DDone(els.previewCanvas, {
+    shapeId: state.shapeId,
+    styleId: state.styleId,
+    dims,
+    unit: state.unit,
+    showConfetti: false
+  });
+}
+
+function renderSetupUI() {
+  const isCustom = state.sizeMode === 'custom';
 
   els.shapeList.querySelectorAll('.shape-card').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.shape === state.shapeId);
   });
   renderStyleCards();
+  els.sizeModeBtns.forEach((btn) => {
+    const active = btn.dataset.sizeMode === state.sizeMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  els.sliderSizePanel.classList.toggle('hidden', isCustom);
+  els.customSizePanel.classList.toggle('hidden', !isCustom);
   els.sizeSlider.value = String(state.sizeScale);
-  els.sizeReadout.textContent = `${word} · ${formatDimsSummary(dims)}`;
-  els.summaryShapeName.textContent = `${word} ${shape.fullName}`;
-  els.summaryStylePill.textContent = activeStyle.name;
-  els.preview2d.innerHTML = renderPreview2D(state.shapeId, dims, state.sizeScale / 100, state.unit);
+  if (isCustom) {
+    renderCustomSizeInputs();
+  }
+  updateSetupOutputs();
+}
+
+export function groupTapeStrips(tapeStrips) {
+  if (!Array.isArray(tapeStrips) || tapeStrips.length === 0) return [];
+  const countsByLen = new Map();
+  for (const strip of tapeStrips) {
+    const len = Number(strip?.lengthCm);
+    if (!Number.isFinite(len) || len <= 0) continue;
+    countsByLen.set(len, (countsByLen.get(len) || 0) + 1);
+  }
+  return Array.from(countsByLen.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([lengthCm, count]) => ({ lengthCm, count }));
+}
+
+export function getTapeStripWidthPx(lengthCm) {
+  return Math.min(176, Math.max(56, Math.round(lengthCm * 14)));
+}
+
+export function formatStepTapeText(tapeNeeded) {
+  if (!tapeNeeded) return '';
+  const concise = String(tapeNeeded)
+    .replace(/\s+strips?\b/i, '')
+    .trim();
+  return `Tape: ${concise}`;
 }
 
 function renderPrepUI() {
   const { paper, tapeStrips } = state.plan;
   els.prepPaperTitle.textContent = `Cut one sheet: ${fmtSheet(paper.horizCm, paper.vertCm, state.unit)}`;
-  els.prepPaperNote.innerHTML = paper.note;
+  els.prepPaperNote.textContent = paper.note;
   els.paperBlueprint.innerHTML = buildBlueprintSvg(paper);
 
-  els.prepTapeTitle.textContent = `Pre-cut ${tapeStrips.length} ${tapeStrips.length === 1 ? 'strip' : 'strips'} of tape`;
-  els.tapeStationList.innerHTML = tapeStrips
-    .map((strip) => {
-      // Scale visual tape width proportionally, capped neatly for 15 cm wrap-around strip
-      const widthPx = Math.min(220, Math.max(72, Math.round(strip.lengthCm * 16)));
+  const tapeGroups = groupTapeStrips(tapeStrips);
+  const totalStrips = tapeGroups.reduce((sum, group) => sum + group.count, 0);
+  els.prepTapeTitle.textContent = `Pre-cut ${totalStrips} ${totalStrips === 1 ? 'strip' : 'strips'} of tape`;
+  els.tapeStationList.innerHTML = tapeGroups
+    .map((group) => {
+      const widthPx = getTapeStripWidthPx(group.lengthCm);
+      const stackedClass = group.count > 1 ? ' is-stacked' : '';
+      const countLabel = `${group.count} ${group.count === 1 ? 'strip' : 'strips'}`;
       return `
-        <div class="tape-row">
-          <div class="tape-strip-graphic" style="width: ${widthPx}px;"></div>
-          <span class="tape-size-label">${fmtLen(strip.lengthCm, state.unit)}</span>
+        <div class="tape-group-row">
+          <span class="tape-count-badge" aria-label="${countLabel}">${group.count}×</span>
+          <div class="tape-strip-wrap" aria-hidden="true">
+            <div class="tape-strip-graphic${stackedClass}" style="--strip-w: ${widthPx}px;"></div>
+          </div>
+          <span class="tape-size-label">${fmtLen(group.lengthCm, state.unit)}</span>
         </div>`;
     })
     .join('');
@@ -265,6 +452,37 @@ function renderPrepUI() {
 function buildBlueprintSvg(paper) {
   const hLabel = fmtLen(paper.horizCm, state.unit);
   const vLabel = fmtLen(paper.vertCm, state.unit);
+
+  if (paper.placement === 'envelope-diamond') {
+    const cx = 210;
+    const cy = 118;
+    const sidePx = 128;
+    const half = sidePx / 2;
+    const cardW = 76;
+    const cardH = 54;
+    return `
+      <svg viewBox="0 0 420 250" role="img" aria-label="Square sheet ${hLabel} by ${vLabel} rotated 45 degrees">
+        <g transform="rotate(45 ${cx} ${cy})">
+          <rect x="${cx - half}" y="${cy - half}" width="${sidePx}" height="${sidePx}" rx="6" fill="#fbf6ec" stroke="${KRAFT_PAPER.base}" stroke-width="3.5" />
+          <path d="M${cx + half - 16} ${cy + half} L${cx + half} ${cy + half - 16} L${cx + half} ${cy + half} Z" fill="${KRAFT_PAPER.base}" />
+        </g>
+        <rect x="${cx - cardW / 2}" y="${cy - cardH / 2}" width="${cardW}" height="${cardH}" rx="4" fill="#e4cbb0" stroke="#7d5c3b" stroke-width="2" stroke-dasharray="5 3"/>
+        <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#5c4228">Card</text>
+        <text x="${cx}" y="${cy + 46}" text-anchor="middle" font-size="10" font-weight="700" fill="#c8623e">45° angle</text>
+        <!-- Upper-left 45-degree side dimension -->
+        <line x1="109.5" y1="108" x2="200" y2="17.5" stroke="#68594e" stroke-width="1.5" />
+        <line x1="106" y1="104.5" x2="113" y2="111.5" stroke="#68594e" stroke-width="1.5" />
+        <line x1="196.5" y1="14" x2="203.5" y2="21" stroke="#68594e" stroke-width="1.5" />
+        <text x="145" y="54" text-anchor="end" font-size="13" font-weight="700" fill="#2f2620">${hLabel}</text>
+        <!-- Upper-right 45-degree side dimension -->
+        <line x1="220" y1="17.5" x2="310.5" y2="108" stroke="#68594e" stroke-width="1.5" />
+        <line x1="216.5" y1="21" x2="223.5" y2="14" stroke="#68594e" stroke-width="1.5" />
+        <line x1="307" y1="111.5" x2="314" y2="104.5" stroke="#68594e" stroke-width="1.5" />
+        <text x="275" y="54" text-anchor="start" font-size="13" font-weight="700" fill="#2f2620">${vLabel}</text>
+        <text x="${cx}" y="234" text-anchor="middle" font-size="11.5" fill="#68594e">Pattern facing down</text>
+      </svg>`;
+  }
+
   const maxW = 240;
   const maxH = 148;
   const rawRatio = paper.horizCm / paper.vertCm;
@@ -309,15 +527,13 @@ function buildBlueprintSvg(paper) {
         <rect x="${cx - gw / 2}" y="${cy - gh / 2}" width="${gw}" height="${gh}" rx="4" fill="#e4cbb0" stroke="#7d5c3b" stroke-width="2" stroke-dasharray="5 3"/>
         <text x="${cx}" y="${cy + 3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#5c4228">45° angle</text>
       </g>`;
-  } else if (paper.placement === 'envelope') {
-    // Vertical sheet with flat gift offset slightly downward so top flap is at the top!
-    const gw = Math.round(rectW * 0.46);
-    const gh = Math.round(rectH * 0.52);
-    const gy = cy - gh / 2 + 10;
+  } else if (paper.placement === 'flat') {
+    // Flat / Slim classic wrap: centered vertically matching box-place
+    const gw = Math.round(rectW * 0.38);
+    const gh = Math.round(rectH * 0.58);
     giftSvg = `
-      <rect x="${cx - gw / 2}" y="${gy}" width="${gw}" height="${gh}" rx="5" fill="#e4cbb0" stroke="#7d5c3b" stroke-width="2" stroke-dasharray="5 3"/>
-      <text x="${cx}" y="${gy + gh / 2 + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#5c4228">Flat gift</text>
-      <text x="${cx}" y="${ry + 16}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c8623e">Top flap</text>`;
+      <rect x="${cx - gw / 2}" y="${cy - gh / 2}" width="${gw}" height="${gh}" rx="5" fill="#e4cbb0" stroke="#7d5c3b" stroke-width="2" stroke-dasharray="5 3"/>
+      <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#5c4228">Flat gift</text>`;
   } else {
     // Box: oriented vertically (longer sides top-to-bottom) matching box-place!
     const gw = Math.round(rectW * 0.36);
@@ -346,34 +562,32 @@ function buildBlueprintSvg(paper) {
     </svg>`;
 }
 
-function renderWrapStep() {
-  cancelOrigamiAnim();
+function renderWrapStep(opts = {}) {
+  cancelWrapAnim();
   const steps = state.plan.steps;
   const total = steps.length;
-  const isOrigami = state.styleId === 'diagonal';
 
   if (state.celebrating) {
-    els.stepCounterPill.textContent = 'Done!';
+    els.stepCounterPill.textContent = 'Done';
     els.instructionBody.classList.add('hidden');
     els.wrapNavButtons.classList.add('hidden');
     els.celebrationBody.classList.remove('hidden');
+    els.celebrationActions.classList.remove('hidden');
     els.btnReplayStep.classList.add('hidden');
     els.foldScrubberBar.classList.add('hidden');
-    if (isOrigami) {
-      els.wrap2dStage.classList.add('hidden');
-      els.wrapOrigamiCanvas.classList.remove('hidden');
-      renderRigidOrigamiDone(els.wrapOrigamiCanvas, getCurrentDims(), state.unit);
-    } else {
-      els.wrap2dStage.classList.remove('hidden');
-      els.wrapOrigamiCanvas.classList.add('hidden');
-      els.wrap2dStage.innerHTML = renderStep2D(steps[total - 1].anim, state.shapeId, true, {}, state.styleId);
-    }
+    renderWrap25DDone(els.wrapOrigamiCanvas, {
+      shapeId: state.shapeId,
+      styleId: state.styleId,
+      dims: getCurrentDims(),
+      unit: state.unit
+    });
     return;
   }
 
   els.instructionBody.classList.remove('hidden');
   els.wrapNavButtons.classList.remove('hidden');
   els.celebrationBody.classList.add('hidden');
+  els.celebrationActions.classList.add('hidden');
 
   const step = steps[state.stepIndex];
   els.stepCounterPill.textContent = `Step ${state.stepIndex + 1} of ${total}`;
@@ -382,33 +596,25 @@ function renderWrapStep() {
 
   if (step.tapeNeeded) {
     els.stepTapeCallout.classList.remove('hidden');
-    els.stepTapeText.textContent = `Use pre-cut tape: ${step.tapeNeeded}`;
+    els.stepTapeText.textContent = formatStepTapeText(step.tapeNeeded);
   } else {
     els.stepTapeCallout.classList.add('hidden');
   }
 
-  els.btnPrevStep.disabled = state.stepIndex === 0;
+  els.btnPrevStep.disabled = false;
+  els.btnPrevStep.textContent = state.stepIndex === 0 ? '← Paper & Tape' : '← Back';
   els.btnNextStep.textContent = state.stepIndex === total - 1 ? 'Finish ✓' : 'Next →';
 
-  if (isOrigami) {
-    els.wrap2dStage.classList.add('hidden');
-    els.wrapOrigamiCanvas.classList.remove('hidden');
-    if (state.stepIndex === 0) {
-      els.btnReplayStep.classList.add('hidden');
-      els.foldScrubberBar.classList.add('hidden');
-      updateScrubberUI(1);
-      renderRigidOrigamiCanvas(els.wrapOrigamiCanvas, getCurrentDims(), 0, 1, state.unit);
-    } else {
-      els.btnReplayStep.classList.remove('hidden');
-      els.foldScrubberBar.classList.remove('hidden');
-      playOrigamiStepAnim(state.stepIndex);
-    }
+  const animated = isStepAnimated(state.styleId, state.stepIndex);
+  els.btnReplayStep.classList.toggle('hidden', !animated);
+  els.foldScrubberBar.classList.toggle('hidden', !animated);
+
+  if (opts.preserveAnimT) {
+    renderCurrentWrapFrame(animated ? state.animT : 1);
+  } else if (!animated || prefersReducedMotion()) {
+    renderCurrentWrapFrame(1);
   } else {
-    els.wrap2dStage.classList.remove('hidden');
-    els.wrapOrigamiCanvas.classList.add('hidden');
-    els.btnReplayStep.classList.add('hidden');
-    els.foldScrubberBar.classList.add('hidden');
-    els.wrap2dStage.innerHTML = renderStep2D(step.anim, state.shapeId, false, step, state.styleId);
+    playWrapStepAnim(state.stepIndex);
   }
 }
 
@@ -437,6 +643,19 @@ function bindEvents() {
     renderSetupUI();
   });
 
+  els.sizeModeToggle.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-size-mode]');
+    if (!btn) return;
+    const nextMode = btn.dataset.sizeMode === 'custom' ? 'custom' : 'slider';
+    if (nextMode === state.sizeMode) return;
+    state.sizeMode = nextMode;
+    if (nextMode === 'custom') {
+      ensureCustomDims(state.shapeId);
+    }
+    recomputePlan();
+    renderSetupUI();
+  });
+
   els.sizeSlider.addEventListener('input', (e) => {
     state.sizeScale = Number(e.target.value);
     recomputePlan();
@@ -451,6 +670,51 @@ function bindEvents() {
     });
   });
 
+  els.customSizePanel.addEventListener('input', (e) => {
+    const input = e.target.closest('.custom-dim-input');
+    if (!input) return;
+    const key = input.dataset.dimKey;
+    input.dataset.dirty = '1';
+    const rawStr = input.value.trim();
+    if (rawStr === '') return;
+    const parsed = Number(rawStr);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    const cmVal = state.unit === 'in' ? parsed * CM_PER_IN : parsed;
+    const current = ensureCustomDims(state.shapeId);
+    state.customDimsByShape[state.shapeId] = clampCustomDims(state.shapeId, {
+      ...current,
+      [key]: cmVal
+    });
+    recomputePlan();
+    updateSetupOutputs();
+  });
+
+  const normalizeCustomInput = (e) => {
+    const input = e.target.closest('.custom-dim-input');
+    if (!input || input.dataset.dirty !== '1') return;
+    const key = input.dataset.dimKey;
+    const current = ensureCustomDims(state.shapeId);
+    const rawStr = input.value.trim();
+    if (rawStr !== '') {
+      const parsed = Number(rawStr);
+      if (Number.isFinite(parsed)) {
+        const cmVal = state.unit === 'in' ? parsed * CM_PER_IN : parsed;
+        state.customDimsByShape[state.shapeId] = clampCustomDims(state.shapeId, {
+          ...current,
+          [key]: cmVal
+        });
+      }
+    }
+    delete input.dataset.dirty;
+    const normalizedCm = state.customDimsByShape[state.shapeId][key];
+    input.value = cmToDisplayValue(normalizedCm, state.unit);
+    recomputePlan();
+    updateSetupOutputs();
+  };
+
+  els.customSizePanel.addEventListener('change', normalizeCustomInput);
+  els.customSizePanel.addEventListener('focusout', normalizeCustomInput);
+
   els.btnToPrep.addEventListener('click', () => setStage('prep'));
   els.btnPrepBack.addEventListener('click', () => setStage('setup'));
   els.btnStartWrapping.addEventListener('click', () => {
@@ -459,29 +723,42 @@ function bindEvents() {
   });
 
   els.btnReplayStep.addEventListener('click', () => {
-    if (state.stage !== 'wrap' || state.styleId !== 'diagonal' || state.celebrating || state.stepIndex === 0) return;
-    playOrigamiStepAnim(state.stepIndex);
+    if (
+      state.stage !== 'wrap' ||
+      state.celebrating ||
+      !isStepAnimated(state.styleId, state.stepIndex)
+    ) {
+      return;
+    }
+    playWrapStepAnim(state.stepIndex);
   });
 
   els.foldScrubber.addEventListener('input', (e) => {
-    if (state.stage !== 'wrap' || state.styleId !== 'diagonal' || state.celebrating) return;
-    cancelOrigamiAnim();
+    if (
+      state.stage !== 'wrap' ||
+      state.celebrating ||
+      !isStepAnimated(state.styleId, state.stepIndex)
+    ) {
+      return;
+    }
+    cancelWrapAnim();
     const val = Number(e.target.value);
     const t = Math.max(0, Math.min(1, val / 100));
-    els.foldScrubberPct.textContent = `${Math.round(val)}%`;
-    renderRigidOrigamiCanvas(els.wrapOrigamiCanvas, getCurrentDims(), state.stepIndex, t, state.unit);
+    renderCurrentWrapFrame(t);
   });
 
   els.btnPrevStep.addEventListener('click', () => {
-    if (state.stepIndex > 0) {
-      cancelOrigamiAnim();
-      state.stepIndex--;
-      renderWrapStep();
+    cancelWrapAnim();
+    if (state.stepIndex === 0) {
+      setStage('prep');
+      return;
     }
+    state.stepIndex--;
+    renderWrapStep();
   });
 
   els.btnNextStep.addEventListener('click', () => {
-    cancelOrigamiAnim();
+    cancelWrapAnim();
     if (state.stepIndex < state.plan.steps.length - 1) {
       state.stepIndex++;
       renderWrapStep();
@@ -492,14 +769,14 @@ function bindEvents() {
   });
 
   els.btnWrapAnother.addEventListener('click', () => {
-    cancelOrigamiAnim();
+    cancelWrapAnim();
     state.celebrating = false;
     state.stepIndex = 0;
     setStage('setup');
   });
 
   els.btnReviewSteps.addEventListener('click', () => {
-    cancelOrigamiAnim();
+    cancelWrapAnim();
     state.celebrating = false;
     state.stepIndex = state.plan.steps.length - 1;
     renderWrapStep();
@@ -507,11 +784,19 @@ function bindEvents() {
 
   window.addEventListener('keydown', (e) => {
     if (state.stage !== 'wrap') return;
-    if (e.target === els.foldScrubber) return;
+    if (
+      e.target instanceof HTMLElement &&
+      (e.target.tagName === 'INPUT' ||
+        e.target.tagName === 'TEXTAREA' ||
+        e.target.tagName === 'SELECT' ||
+        e.target.isContentEditable)
+    ) {
+      return;
+    }
     if (e.key === 'ArrowRight' && !state.celebrating) els.btnNextStep.click();
     if (e.key === 'ArrowLeft') {
       if (state.celebrating) {
-        cancelOrigamiAnim();
+        cancelWrapAnim();
         state.celebrating = false;
         renderWrapStep();
       } else if (state.stepIndex > 0) {
